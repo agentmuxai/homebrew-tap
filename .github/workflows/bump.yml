@@ -1,0 +1,120 @@
+name: bump
+
+# Opens the pull request that brings Casks/agentmux.rb up to the latest AgentMux release. Hourly, and on demand.
+#
+# When the cask is behind the latest release (scripts/bump-decision.mjs), this renders the new cask from the release's
+# signed manifest (scripts/bump.sh: the envelope is checked against update-keys.json first), then opens an ordinary pull
+# request from a branch named bump-X.Y.Z that changes nothing but Casks/agentmux.rb. It merges nothing and approves
+# nothing: the pull request needs the same approving review and the same three checks (scripts, cask, provenance) as
+# one opened by a person, and `provenance` proves the cask is, byte for byte, what main renders from the signed release.
+#
+# The pull request is opened with a short-lived token for this repository alone from the actions broker (the same
+# composite action the AgentMux repository's workflows use), not with the Actions token: the Actions setting that lets
+# a workflow create pull requests also lets it approve them, so that setting stays off. The broker hands the token
+# out only to this file on main (a copy of it on a branch or in a pull request is refused). The token is asked for
+# only after everything that reads the release's files has run, and after that only API calls use it.
+#
+# Every value that comes from outside (the release's tag, its files) is checked against a strict pattern first and
+# reaches a script only through env:, never pasted into run: text.
+on:
+  schedule:
+    - cron: "47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # the OIDC token the actions broker checks
+
+concurrency:
+  group: bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Is the cask behind the latest release, and is a pull request already open?
+        id: decide
+        run: |
+          set -euo pipefail
+          tag="$(gh api repos/agentmuxai/agentmux/releases/latest --jq .tag_name)"
+          # The tag is checked again, strictly, by bump-decision.mjs; this only builds the branch name to look for.
+          ver="${tag#v}"
+          branch="bump-$ver"
+          if [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" >/dev/null 2>&1; then
+            exists=yes
+          else
+            exists=no
+          fi
+          if [ "$exists" = yes ] && [ "$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq length)" != "0" ]; then
+            open=yes
+          else
+            open=no
+          fi
+          node scripts/bump-decision.mjs "$tag" Casks/agentmux.rb "$exists" "$open" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Render the cask from the release's signed manifest
+        if: steps.decide.outputs.action == 'bump'
+        env:
+          VER: ${{ steps.decide.outputs.version }}
+        run: |
+          set -euo pipefail
+          scripts/bump.sh "$VER"
+          # Nothing but the cask may have changed, and it must name the release asked for.
+          test "$(git status --porcelain)" = " M Casks/agentmux.rb"
+          test "$(node scripts/provenance.mjs version Casks/agentmux.rb)" = "$VER"
+          if grep -nP '[^\x0a\x20-\x7e]' Casks/agentmux.rb; then echo "::error::non-ASCII or CR in the cask"; exit 1; fi
+
+      - name: Ask the actions broker for a short-lived token that can open a pull request here
+        if: steps.decide.outputs.action == 'bump'
+        id: grant
+        uses: agentmuxai/agentmux/.github/actions/actions-broker@9b285145337e95325eea10a01b724ebdae2b9882
+        with:
+          broker-url: ${{ secrets.ACTIONS_BROKER_URL }}
+          entry: ci-tap-bump
+          mode: grant
+
+      - name: Read the token from the grant
+        if: steps.decide.outputs.action == 'bump'
+        id: token
+        env:
+          GRANT_FILE: ${{ steps.grant.outputs.grant-file }}
+        run: |
+          set -euo pipefail
+          # The broker masked every value it returned; this only moves the token to an output. A grant without one fails the job.
+          token="$(jq -r '.github.token // empty' "$GRANT_FILE")"
+          [ -n "$token" ]
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Open the pull request
+        if: steps.decide.outputs.action == 'bump'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          VER: ${{ steps.decide.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="bump-$VER"
+          base="$(git rev-parse HEAD)"
+          # A pull request is made from the main this run rendered on; if main moved meanwhile, the next run tries again.
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$base" ]; then
+            echo "main moved while this ran; nothing opened, the next run retries"
+            exit 0
+          fi
+          # The branch and its one commit are made through the API (a commit GitHub signs), changing one file.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/$branch" -f sha="$base" --silent
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/Casks/agentmux.rb" \
+            -f message="Bump the cask to $VER" \
+            -f content="$(base64 -w0 Casks/agentmux.rb)" \
+            -f branch="$branch" \
+            -f sha="$(git rev-parse HEAD:Casks/agentmux.rb)" --silent
+          body="Brings Casks/agentmux.rb up to AgentMux $VER, rendered by scripts/bump.sh from the release's signed manifest (checked against update-keys.json). It changes nothing else.
+
+          Merging needs an approving review and the three checks: scripts, cask and provenance (which proves the cask is, byte for byte, what main renders from the signed release)."
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "Bump the cask to $VER" --body "$body"
