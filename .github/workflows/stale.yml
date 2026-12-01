@@ -1,6 +1,6 @@
 name: stale
 
-# Says when Casks/agentmux.rb is behind the latest AgentMux release. Hourly, and on demand.
+# Says when Casks/agentmux.rb is behind the latest AgentMux release. On a schedule (set hourly; GitHub starts it every 6 to 12 hours), and on demand.
 # It only reads: it checks the latest release's signed envelope against update-keys.json (a copy of the keys the
 # app pins), and when the cask is behind it fails and opens, or updates, one issue ("The cask is behind the
 # latest AgentMux release"). It opens no pull request and approves nothing: a workflow that may create pull

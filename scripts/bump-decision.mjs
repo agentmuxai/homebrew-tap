@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// bump-decision.mjs: what the hourly bump workflow (.github/workflows/bump.yml) does this run.
+// bump-decision.mjs: what the scheduled bump workflow (.github/workflows/bump.yml) does this run.
 //
 // It decides from four facts and runs nothing: the latest release's tag, the cask in this checkout, whether a branch
 // named bump-X.Y.Z already exists, and whether a pull request from it is open.
