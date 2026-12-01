@@ -1,6 +1,6 @@
 name: bump
 
-# Opens the pull request that brings Casks/agentmux.rb up to the latest AgentMux release. Hourly, and on demand.
+# Opens the pull request that brings Casks/agentmux.rb up to the latest AgentMux release. On a schedule (set hourly; GitHub starts it every 6 to 12 hours), and on demand.
 #
 # When the cask is behind the latest release (scripts/bump-decision.mjs), this renders the new cask from the release's
 # signed manifest (scripts/bump.sh: the envelope is checked against update-keys.json first), then opens an ordinary pull
