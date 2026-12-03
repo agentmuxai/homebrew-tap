@@ -17,6 +17,14 @@ name: provenance
 # pull_request_target covers every pull request opened by a person or an agent (scripts/bump.sh makes the
 # cask; the pull request is an ordinary one). A pull request opened with a workflow's GITHUB_TOKEN starts no
 # workflow; nothing does that here, and the pr input below is for starting this one by hand on a branch.
+#
+# GitHub blocks pull_request_target in public repositories unless an Actions policy allows it (the default policy,
+# enforced since 2026-12-02: a blocked run ends in startup_failure with no jobs). This repository has a policy that
+# allows pull_request_target and workflow_dispatch for this one workflow file and nothing else. It is only safe because
+# of what this file does, so it must stay that way: check out the default branch and nothing from the pull request,
+# read the pull request's files as data through the API, put no pull request field (title, branch name, body) into a
+# script or an expression that is run, and hold no secret. A change that checks out or runs the pull request's code
+# must not be made under this policy.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
