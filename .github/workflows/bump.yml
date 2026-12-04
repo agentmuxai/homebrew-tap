@@ -4,9 +4,14 @@ name: bump
 #
 # When the cask is behind the latest release (scripts/bump-decision.mjs), this renders the new cask from the release's
 # signed manifest (scripts/bump.sh: the envelope is checked against update-keys.json first), then opens an ordinary pull
-# request from a branch named bump-X.Y.Z that changes nothing but Casks/agentmux.rb. It merges nothing and approves
-# nothing: the pull request needs the same approving review and the same three checks (scripts, cask, provenance) as
-# one opened by a person, and `provenance` proves the cask is, byte for byte, what main renders from the signed release.
+# request from a branch named bump-X.Y.Z that changes nothing but Casks/agentmux.rb. It approves nothing and merges
+# nothing itself: it turns on auto-merge for the pull request, so GitHub merges it as soon as the pull request has the
+# same approving review and the same three checks (scripts, cask, provenance) as one opened by a person, and no sooner.
+# `provenance` proves the cask is, byte for byte, what main renders from the signed release, so nobody has to remember to
+# merge it. Nothing else turns auto-merge on: a pull request that changes anything but the cask is not touched here.
+#
+# It runs on its schedule, by hand, and when a release asks for it (a `repository_dispatch` of type `release`, sent by the
+# release's own run in agentmuxai/agentmux with a short-lived token for this repository alone): the schedule is the backstop.
 #
 # The pull request is opened with a short-lived token for this repository alone from the actions broker (the same
 # composite action the AgentMux repository's workflows use), not with the Actions token: the Actions setting that lets
@@ -20,6 +25,8 @@ on:
   schedule:
     - cron: "47 * * * *"
   workflow_dispatch:
+  repository_dispatch:
+    types: [release]
 
 permissions:
   contents: read
@@ -118,3 +125,5 @@ jobs:
 
           Merging needs an approving review and the three checks: scripts, cask and provenance (which proves the cask is, byte for byte, what main renders from the signed release)."
           gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "Bump the cask to $VER" --body "$body"
+          # GitHub merges it once its review and its three checks are in; this approves nothing and skips nothing.
+          gh pr merge --repo "$GITHUB_REPOSITORY" --auto --merge "$branch"
