@@ -26,9 +26,9 @@ test("a cask that is at the latest release, or newer, is left alone", () => {
     assert.equal(run({ tag: "v0.60.9", cask: cask("0.60.10") }).action, "none");
 });
 
-test("a pull request already open for the release is left alone, even though the cask is behind", () => {
+test("a pull request already open for the release is not opened again, but is asked to merge itself again, even though the cask is behind", () => {
     const d = run({ openPr: true, branchExists: true });
-    assert.equal(d.action, "none");
+    assert.equal(d.action, "queue");
     assert.match(d.reason, /already open/);
 });
 
