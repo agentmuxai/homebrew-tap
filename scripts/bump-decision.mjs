@@ -5,7 +5,7 @@
 // named bump-X.Y.Z already exists, and whether a pull request from it is open.
 //
 // Usage:  node scripts/bump-decision.mjs <tag> <cask.rb> <branch-exists: yes|no> <open-pr: yes|no>
-//             -> prints  action=none|bump, version=X.Y.Z and reason=... (the lines go to $GITHUB_OUTPUT);
+//             -> prints  action=none|bump|queue, version=X.Y.Z and reason=... (the lines go to $GITHUB_OUTPUT);
 //                exit 1, naming the problem, when the run should fail instead of guess
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -20,7 +20,7 @@ export function releaseVersion(tag) {
 }
 
 /**
- * { action: "none" | "bump", version, reason }. Throws when a branch for the release exists with no open pull request
+ * { action: "none" | "bump" | "queue", version, reason }. Throws when a branch for the release exists with no open pull request
  * (a failed or abandoned attempt): a person decides what to do with it, and the stale check keeps the issue open meanwhile.
  */
 export function decide({ tag, cask, branchExists, openPr }) {
@@ -29,7 +29,8 @@ export function decide({ tag, cask, branchExists, openPr }) {
     if (compareVersions(current, version) >= 0) {
         return { action: "none", version, reason: `the cask is at ${current} and the latest release is ${version}: nothing to do` };
     }
-    if (openPr) return { action: "none", version, reason: `the pull request from bump-${version} is already open` };
+    // "queue": nothing to render or open, but the open pull request is asked to merge itself again (it is a no-op when it already will), so a failed first ask heals on the next run.
+    if (openPr) return { action: "queue", version, reason: `the pull request from bump-${version} is already open` };
     if (branchExists) {
         throw new Error(`the branch bump-${version} exists but has no open pull request: delete it, or open the pull request from it by hand`);
     }
