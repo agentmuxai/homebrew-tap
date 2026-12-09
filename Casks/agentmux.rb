@@ -4,7 +4,7 @@ cask "agentmux" do
 
   url "https://github.com/agentmuxai/agentmux/releases/download/v#{version}/AgentMux_#{version}_arm64.dmg"
   name "AgentMux"
-  desc "Desktop workspace for AI coding agents"
+  desc "Software factory for people and agents"
   homepage "https://agentmux.ai/"
 
   livecheck do
