@@ -20,7 +20,31 @@ jobs:
     env:
       HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
     steps:
+      # Full history, so the step below can compare this change with what it is based on.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: Whether this change touches the cask
+        id: cask
+        # What the online half of the audit judges is the cask on this tap, not the change: it runs livecheck, which
+        # fails while the cask names an older release than the latest one ("Version '0.60.52' differs from '0.60.53'
+        # retrieved by livecheck"). On a change that does not touch the cask that is a report about someone else's
+        # work, so the audit is full only when the cask itself changed (wish#68). Anything unknown stays full: that is
+        # today's behaviour, and it is never wrong, only noisy.
+        run: |
+          changed=true
+          base=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then base="${{ github.event.pull_request.base.sha }}"; fi
+          if [ "${{ github.event_name }}" = "push" ]; then base="${{ github.event.before }}"; fi
+          case "$base" in
+            ""|0000000000000000000000000000000000000000) ;;
+            *)
+              if git cat-file -e "$base^{commit}" 2>/dev/null && git diff --quiet "$base" HEAD -- Casks/agentmux.rb; then
+                changed=false
+              fi
+              ;;
+          esac
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - name: Plain ASCII, unix line ends
         run: |
           if grep -nP '[^\x0a\x20-\x7e]' Casks/agentmux.rb; then echo "non-ASCII or CR in the cask"; exit 1; fi
@@ -37,7 +61,17 @@ jobs:
       - name: Style
         run: brew style agentmuxai/tap/agentmux
       - name: Audit
-        run: brew audit --cask --strict --online agentmuxai/tap/agentmux
+        run: |
+          # --online adds livecheck (does a newer release exist?) and a fetch of what the cask names. Both judge the
+          # cask as it stands, not this change, so a change that leaves the cask alone gets the offline audit: it still
+          # checks the cask's own content, and it cannot fail for a cask that is behind the latest release. That state
+          # has its own reporter (stale.yml, which fails and opens one issue), and the cask's next change gets the
+          # full audit again.
+          if [ "${{ steps.cask.outputs.changed }}" = "true" ]; then
+            brew audit --cask --strict --online agentmuxai/tap/agentmux
+          else
+            brew audit --cask --strict agentmuxai/tap/agentmux
+          fi
       - name: Install, check, uninstall
         run: |
           brew install --cask agentmuxai/tap/agentmux
