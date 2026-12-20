@@ -1,6 +1,6 @@
 cask "agentmux" do
-  version "0.60.87"
-  sha256 "452704b8f5c5c00cfa151c0e0eecdce51fc5f03731d865004c0d770df073b1b8"
+  version "0.60.88"
+  sha256 "b28567f45b5b7426a005a4b5d7395aa5f209fab6a5526d0887677734575714ea"
 
   url "https://github.com/agentmuxai/agentmux/releases/download/v#{version}/AgentMux_#{version}_arm64.dmg"
   name "AgentMux"
