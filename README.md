@@ -1,5 +1,7 @@
 # Homebrew tap for AgentMux
 
+Part of [AgentMux](https://agentmux.ai), the open-source software factory for people and agents.
+
 Install AgentMux on an Apple Silicon Mac:
 
 ```
