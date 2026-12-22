@@ -19,31 +19,23 @@ test("it can read the repository and ask the broker, and nothing else", () => {
     assert.equal((wf.match(/: write/g) ?? []).length, 1);
 });
 
-test("it turns on auto-merge for the pull request it opened, right after opening it, and for one that is already open, and nothing else decides a merge", () => {
-    const create = wf.indexOf('gh pr create --repo "$GITHUB_REPOSITORY"');
-    const first = wf.indexOf('gh pr merge --repo "$GITHUB_REPOSITORY" --auto --squash "$branch"');
-    const again = wf.indexOf('gh pr merge --repo "$GITHUB_REPOSITORY" --auto --squash "bump-$VER"');
-    assert.ok(create > 0, "the step that opens the pull request");
-    assert.ok(first > create, "auto-merge is asked for after the pull request exists");
-    assert.ok(again > first, "and again, for an open pull request, when this run opened none");
-    // two merge commands, both auto-merge only and squash (the method this repository's history uses): never an immediate merge, an administrator's merge, or an approval
-    assert.equal((wf.match(/gh pr merge/g) ?? []).length, 2);
-    for (const line of wf.split("\n").filter((l) => l.includes("gh pr merge"))) assert.match(line, /--auto --squash/);
-    assert.doesNotMatch(wf, /--admin|--approve|gh pr review/);
-    assert.doesNotMatch(wf, /enablePullRequestAutoMerge/);
+// The cask must not move before the release has passed its upgrade tests, which run after it is published.
+test("it opens the pull request as a draft and never asks for a merge, so nothing merges it before the release owner does", () => {
+    assert.match(wf, /gh pr create --draft --repo "\$GITHUB_REPOSITORY"/);
+    assert.equal((wf.match(/gh pr create/g) ?? []).length, 1);
+    assert.doesNotMatch(wf, /gh pr (merge|ready|review)|--auto|--admin|--approve/);
+    assert.doesNotMatch(wf, /enablePullRequestAutoMerge|markPullRequestReadyForReview/);
     assert.doesNotMatch(wf, /pulls\/[^\n]*\/(merge|reviews)/);
 });
 
-test("the merge is asked for with the broker's token, in a step that runs only for a bump or for an open pull request, after everything that reads the release's files", () => {
+test("the broker's token is asked for only for a bump, after everything that reads the release's files", () => {
     const grant = wf.indexOf("entry: ci-tap-bump");
     const render = wf.indexOf("scripts/bump.sh");
     assert.ok(render > 0 && grant > render);
     const grantStep = wf.slice(wf.lastIndexOf("- name:", grant), grant);
-    assert.ok(grantStep.includes(`if: contains(fromJSON('["bump","queue"]'), steps.decide.outputs.action)`));
-    for (const call of [wf.indexOf("gh pr merge"), wf.lastIndexOf("gh pr merge")]) {
-        assert.ok(call > grant);
-        const step = wf.slice(wf.lastIndexOf("- name:", call), call);
-        assert.match(step, /if: steps\.decide\.outputs\.action == '(bump|queue)'/);
-        assert.ok(step.includes("GH_TOKEN: ${{ steps.token.outputs.token }}"));
-    }
+    assert.ok(grantStep.includes("if: steps.decide.outputs.action == 'bump'"));
+    const call = wf.indexOf("gh pr create");
+    assert.ok(call > grant);
+    const step = wf.slice(wf.lastIndexOf("- name:", call), call);
+    assert.ok(step.includes("GH_TOKEN: ${{ steps.token.outputs.token }}"));
 });

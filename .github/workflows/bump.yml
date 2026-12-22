@@ -3,12 +3,13 @@ name: bump
 # Opens the pull request that brings Casks/agentmux.rb up to the latest AgentMux release. On a schedule (set hourly; GitHub starts it every 6 to 12 hours), and on demand.
 #
 # When the cask is behind the latest release (scripts/bump-decision.mjs), this renders the new cask from the release's
-# signed manifest (scripts/bump.sh: the envelope is checked against update-keys.json first), then opens an ordinary pull
-# request from a branch named bump-X.Y.Z that changes nothing but Casks/agentmux.rb. It approves nothing and merges
-# nothing itself: it turns on auto-merge for the pull request, so GitHub merges it as soon as the pull request has the
-# same approving review and the same three checks (scripts, cask, provenance) as one opened by a person, and no sooner.
-# `provenance` proves the cask is, byte for byte, what main renders from the signed release, so nobody has to remember to
-# merge it. Nothing else turns auto-merge on: a pull request that changes anything but the cask is not touched here.
+# signed manifest (scripts/bump.sh: the envelope is checked against update-keys.json first), then opens a DRAFT pull
+# request from a branch named bump-X.Y.Z that changes nothing but Casks/agentmux.rb. It approves nothing, merges
+# nothing and turns on no auto-merge: the cask must not move before the release has passed its upgrade tests, which
+# run after it is published. The release owner marks the draft ready and merges it once they have passed (the
+# `release` skill in agentmuxai/agentmux); GitHub refuses to merge a draft, so nothing else can do it sooner.
+# `provenance` proves the cask is, byte for byte, what main renders from the signed release. The stale check opens
+# an issue if the draft is forgotten.
 #
 # It runs on its schedule, by hand, and when a release asks for it (a `repository_dispatch` of type `release`, sent by the
 # release's own run in agentmuxai/agentmux with a short-lived token for this repository alone): the schedule is the backstop.
@@ -79,7 +80,7 @@ jobs:
           if grep -nP '[^\x0a\x20-\x7e]' Casks/agentmux.rb; then echo "::error::non-ASCII or CR in the cask"; exit 1; fi
 
       - name: Ask the actions broker for a short-lived token that can open a pull request here
-        if: contains(fromJSON('["bump","queue"]'), steps.decide.outputs.action)
+        if: steps.decide.outputs.action == 'bump'
         id: grant
         uses: agentmuxai/agentmux/.github/actions/actions-broker@9b285145337e95325eea10a01b724ebdae2b9882
         with:
@@ -88,7 +89,7 @@ jobs:
           mode: grant
 
       - name: Read the token from the grant
-        if: contains(fromJSON('["bump","queue"]'), steps.decide.outputs.action)
+        if: steps.decide.outputs.action == 'bump'
         id: token
         env:
           GRANT_FILE: ${{ steps.grant.outputs.grant-file }}
@@ -123,19 +124,5 @@ jobs:
             -f sha="$(git rev-parse HEAD:Casks/agentmux.rb)" --silent
           body="Brings Casks/agentmux.rb up to AgentMux $VER, rendered by scripts/bump.sh from the release's signed manifest (checked against update-keys.json). It changes nothing else.
 
-          Merging needs an approving review and the three checks: scripts, cask and provenance (which proves the cask is, byte for byte, what main renders from the signed release)."
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "Bump the cask to $VER" --body "$body"
-          # GitHub merges it once its review and its three checks are in; this approves nothing and skips nothing.
-          gh pr merge --repo "$GITHUB_REPOSITORY" --auto --squash "$branch"
-
-      # A pull request from bump-X.Y.Z is already open (this run opened nothing): ask again for it to merge itself. Asking twice does
-      # no harm, and it mends a first ask that failed after the pull request was opened. Same rule as above: GitHub merges it only
-      # when its review and its three checks are in.
-      - name: Ask the open pull request to merge itself
-        if: steps.decide.outputs.action == 'queue'
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          VER: ${{ steps.decide.outputs.version }}
-        run: |
-          set -euo pipefail
-          gh pr merge --repo "$GITHUB_REPOSITORY" --auto --squash "bump-$VER"
+          It is a draft until the release has passed its upgrade tests: the release owner then marks it ready and merges it. Merging needs an approving review and the three checks: scripts, cask and provenance (which proves the cask is, byte for byte, what main renders from the signed release)."
+          gh pr create --draft --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "Bump the cask to $VER" --body "$body"
